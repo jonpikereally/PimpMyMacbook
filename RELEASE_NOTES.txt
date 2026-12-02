@@ -1,0 +1,1 @@
+First release, with the Charger module: every connected charger by port, what it offers, which one is in use, and live watts. Modules can be turned on/off and shown/hidden in the menu bar; a crash guard starts in safe mode after repeated crashes.
