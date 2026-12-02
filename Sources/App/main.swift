@@ -3,6 +3,7 @@ import AppKit
 // `PimpMyMacbook --dump` prints what every module would show and exits, for
 // testing from Terminal without clicking anything.
 if CommandLine.arguments.contains("--dump") {
+    signal(SIGPIPE, SIG_IGN)
     for m in ModuleRegistry.make() {
         print("=== \(m.name) (\(ModulePrefs.enabled(m.id) ? "on" : "off"), menu bar \(ModulePrefs.inMenuBar(m.id) ? "shown" : "hidden"))")
         for row in m.dumpRows() {
@@ -12,6 +13,10 @@ if CommandLine.arguments.contains("--dump") {
     }
     exit(0)
 }
+
+// Writing to a program that has quit (the AI Usage module talks to Codex over a
+// pipe) must give an error, not kill the whole app.
+signal(SIGPIPE, SIG_IGN)
 
 let app = NSApplication.shared
 let host = ModuleHost()

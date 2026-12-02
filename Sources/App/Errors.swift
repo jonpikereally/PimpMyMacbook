@@ -25,7 +25,15 @@ enum ErrorCode: String, CaseIterable {
     // 3xx — the module host and its crash guard
     case moduleCrashedStarting = "PM-301"
     case crashLoopSafeMode = "PM-302"
-    // Each future module gets its own hundred: 5xx, 7xx, 8xx… (4xx, 6xx, 9xx are taken).
+    // 5xx — AI Usage module
+    case claudeNoData = "PM-501"
+    case claudeDataMalformed = "PM-502"
+    case codexNotFound = "PM-503"
+    case codexTimedOut = "PM-504"
+    case codexFailed = "PM-505"
+    case codexRefused = "PM-506"
+    case codexMalformed = "PM-507"
+    // Each future module gets its own hundred: 7xx, 8xx… (4xx, 6xx, 9xx are taken).
     // 4xx — login item
     case loginItemFailed = "PM-401"
     // 6xx — reserved for install.sh and the Install PimpMyMacbook.command script (release.sh)
@@ -49,6 +57,13 @@ enum ErrorCode: String, CaseIterable {
         case .updateStale: return "The download was an older version than the update announced, so nothing was installed."
         case .noBatteryService: return "This Mac doesn't report any power information (no battery or charger controller was found)."
         case .noPortData: return "This Mac doesn't report per-port charger information, so only the charger in use can be shown."
+        case .claudeNoData: return "No Claude usage was found on this Mac."
+        case .claudeDataMalformed: return "Claude Desktop's usage file is in a format PimpMyMacbook doesn't understand."
+        case .codexNotFound: return "The Codex client isn't installed, so Codex usage can't be read."
+        case .codexTimedOut: return "Codex didn't answer in time, so it was closed."
+        case .codexFailed: return "Codex quit before reporting your usage."
+        case .codexRefused: return "Codex couldn't read your usage limits."
+        case .codexMalformed: return "Codex answered in a format PimpMyMacbook doesn't understand."
         case .moduleCrashedStarting: return "A module made PimpMyMacbook quit while it was starting, so that module was turned off."
         case .crashLoopSafeMode: return "PimpMyMacbook quit unexpectedly twice in a row just after opening, so it started in safe mode with every module paused."
         case .loginItemFailed: return "Couldn't change Open at Login."
@@ -74,6 +89,18 @@ enum ErrorCode: String, CaseIterable {
             return "PimpMyMacbook needs a MacBook (Apple silicon). Desktop Macs have no battery or charger ports to report."
         case .noPortData:
             return "Per-port details come from Apple silicon MacBooks. On this Mac PimpMyMacbook can still show the charger in use and the live power draw."
+        case .claudeNoData:
+            return "Open Claude Desktop and sign in: it records your usage every few minutes while it's open. Or turn off Show Claude in the AI Usage menu."
+        case .claudeDataMalformed:
+            return "Claude Desktop may have changed how it stores usage. Check for a PimpMyMacbook update."
+        case .codexNotFound:
+            return "Install Codex (the Codex app, the ChatGPT app's Codex, or `brew install codex`), or turn off Show Codex in the AI Usage menu."
+        case .codexTimedOut, .codexFailed:
+            return "PimpMyMacbook tries again in two minutes. If it keeps happening, open Codex and check that you're signed in."
+        case .codexRefused:
+            return "Open Codex and sign in with your ChatGPT account. Codex usage needs a ChatGPT plan that includes Codex."
+        case .codexMalformed:
+            return "Your Codex version may have changed how it reports limits. Update Codex, then check for a PimpMyMacbook update."
         case .moduleCrashedStarting:
             return "Turn the module back on from its submenu to try again. If it happens again, leave it off and copy these details so the module can be fixed."
         case .crashLoopSafeMode:

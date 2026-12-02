@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Every module in the app. Add new ones here (see AGENTS.md).
 enum ModuleRegistry {
-    static func make() -> [Module] { [ChargerModule()] }
+    static func make() -> [Module] { [ChargerModule(), AIUsageModule()] }
 }
 
 /// Runs the modules: the main menu bar icon, each module's own menu bar item,

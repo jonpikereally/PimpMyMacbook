@@ -43,6 +43,18 @@ Where errors show up:
 | PM-201 | This Mac doesn't report any power information (no battery or charger controller was found). | The Charger module needs a MacBook (Apple silicon). Desktop Macs have no battery or charger ports to report. |
 | PM-202 | This Mac doesn't report per-port charger information, so only the charger in use can be shown. | Per-port details come from Apple silicon MacBooks. On this Mac the Charger module can still show the charger in use and the live power draw. |
 
+## AI Usage module (5xx)
+
+| Code | What happened | What to try |
+|---|---|---|
+| PM-501 | No Claude usage was found on this Mac. | Open Claude Desktop and sign in: it records your usage every few minutes while it's open. Or turn off **Show Claude** in the AI Usage menu. |
+| PM-502 | Claude Desktop's usage file is in a format PimpMyMacbook doesn't understand. | Claude Desktop may have changed how it stores usage. Check for a PimpMyMacbook update. |
+| PM-503 | The Codex client isn't installed, so Codex usage can't be read. | Install Codex (the Codex app, the ChatGPT app's Codex, or `brew install codex`), or turn off **Show Codex** in the AI Usage menu. |
+| PM-504 | Codex didn't answer in time, so it was closed. | PimpMyMacbook tries again in two minutes. If it keeps happening, open Codex and check that you're signed in. |
+| PM-505 | Codex quit before reporting your usage. | PimpMyMacbook tries again in two minutes. If it keeps happening, open Codex and check that you're signed in. |
+| PM-506 | Codex couldn't read your usage limits. | Open Codex and sign in with your ChatGPT account. Codex usage needs a ChatGPT plan that includes Codex. |
+| PM-507 | Codex answered in a format PimpMyMacbook doesn't understand. | Your Codex version may have changed how it reports limits. Update Codex, then check for a PimpMyMacbook update. |
+
 ## Modules and safe mode (3xx)
 
 | Code | What happened | What to try |

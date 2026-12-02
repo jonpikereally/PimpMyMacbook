@@ -2,13 +2,14 @@
 
 One menu bar app for small quality-of-life tools on Apple silicon MacBooks. Each tool is a **module** that you can turn on or off. Each module can also have its own menu bar item, which you can show or hide.
 
-**Stability comes first.** Modules run in user space and only read information. They use no kernel or system extensions, no admin helpers, no keyboard or mouse hooks, no Accessibility or other privacy permissions, and they never change system settings by themselves. The worst a broken module can do is quit PimpMyMacbook itself. A crash guard then keeps it from becoming a nuisance (see below).
+**Stability comes first.** Modules run in user space and only read information. They use no kernel or system extensions, no admin helpers, no keyboard or mouse hooks, no Accessibility or other privacy permissions, and they never change system settings by themselves. The one exception to "only read" is AI Usage, which runs the Codex client you installed to ask it for your limits: never more than one at a time, and always closed within 17 seconds. The worst a broken module can do is quit PimpMyMacbook itself. A crash guard then keeps it from becoming a nuisance (see below).
 
 ## Modules
 
 | Module | What it does |
 |---|---|
 | **Charger** | Every charger plugged in, by port: which one is in use, which are on standby, the most each can give, who made it, and every voltage step it offers (the one in use is ticked). Also the live watts, volts and amps, what the Mac is using, and what the battery is doing. Its menu bar item shows the live watts. |
+| **AI Usage** | Claude and Codex plan limits side by side: session and weekly percentages and when each resets. Its menu bar item shows both session percentages (`C` Claude, `X` Codex). Claude comes from files already on your Mac (Claude Desktop's usage cache, or the Claude Usage iPhone widget's iCloud copy), with no network and no credentials. Codex comes from the installed Codex client and its own sign-in, checked every 2 minutes. Either can be switched off. |
 
 ## Using it
 
