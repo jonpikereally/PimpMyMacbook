@@ -7,7 +7,7 @@ import AppKit
 /// - Antigravity: Antigravity's own language server on 127.0.0.1, only while
 ///   Antigravity is running.
 /// Each can be switched off on its own. The menu bar shows Week and Session bars
-/// for one of them, picked in the settings.
+/// for one or more of them, picked in the settings.
 final class AIUsageModule: Module {
     let id = "aiusage"
     let name = "AI Usage"
@@ -58,7 +58,8 @@ final class AIUsageModule: Module {
         static let claude = "aiusage.showClaude"
         static let codex = "aiusage.showCodex"
         static let antigravity = "aiusage.showAntigravity"
-        static let bars = "aiusage.menuBarService"
+        static let bars = "aiusage.menuBarServices"
+        static let legacyBar = "aiusage.menuBarService"
         /// Antigravity's Claude (and GPT) group, off by default: Gemini only.
         static let agClaude = "aiusage.antigravityClaude"
         static func show(_ s: Service) -> String {
@@ -71,13 +72,47 @@ final class AIUsageModule: Module {
     }
     private func pref(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     private func shows(_ s: Service) -> Bool { pref(Key.show(s)) }
-    /// The service picked for the bars, or the first one shown if that one is hidden.
     private var agClaude: Bool { UserDefaults.standard.object(forKey: Key.agClaude) as? Bool ?? false }
 
-    private var barService: Service {
-        let picked = Service(rawValue: UserDefaults.standard.string(forKey: Key.bars) ?? "") ?? .claude
-        if shows(picked) { return picked }
-        return Service.allCases.first { shows($0) } ?? picked
+    /// The services picked for the menu bar bars, in display order.
+    /// Falls back to the legacy single-service setting, or Claude by default.
+    private var pickedBarServices: [Service] {
+        if let raw = UserDefaults.standard.stringArray(forKey: Key.bars) {
+            let picked = Service.allCases.filter { raw.contains($0.rawValue) }
+            if !picked.isEmpty { return picked }
+        }
+        let legacy = Service(rawValue: UserDefaults.standard.string(forKey: Key.legacyBar) ?? "") ?? .claude
+        return [legacy]
+    }
+
+    /// The picked services that are currently turned on, or the first shown one
+    /// if every picked service is hidden.
+    private var barServices: [Service] {
+        let active = pickedBarServices.filter { shows($0) }
+        if !active.isEmpty { return active }
+        if let first = Service.allCases.first(where: { shows($0) }) { return [first] }
+        return pickedBarServices
+    }
+
+    private func toggleBar(_ s: Service) {
+        var next = Set(barServices)
+        if next.contains(s) {
+            // Keep at least one service in the bars; "Hide from Menu Bar" hides the whole item.
+            guard next.count > 1 else { return }
+            next.remove(s)
+        } else {
+            next.insert(s)
+            if !shows(s) {
+                UserDefaults.standard.set(true, forKey: Key.show(s))
+                let ordered = Service.allCases.filter { next.contains($0) }.map(\.rawValue)
+                UserDefaults.standard.set(ordered, forKey: Key.bars)
+                refresh(forceCodex: s == .codex)
+                return
+            }
+        }
+        let ordered = Service.allCases.filter { next.contains($0) }.map(\.rawValue)
+        UserDefaults.standard.set(ordered, forKey: Key.bars)
+        host?.moduleDidChange(self)
     }
 
     // MARK: Lifecycle
@@ -193,28 +228,42 @@ final class AIUsageModule: Module {
     var statusTitle: String { "" }
 
     var statusImage: NSImage? {
-        switch barService {
+        let services = barServices
+        let multiple = services.count > 1
+        return UsageBars.image(services.map { barGroup(for: $0, multiple: multiple) })
+    }
+
+    private func barGroup(for service: Service, multiple: Bool) -> UsageBars.Group {
+        switch service {
         case .claude:
-            return UsageBars.image([.init(label: "Week", window: claude?.weekly),
-                                    .init(label: "Session", window: claude?.session)],
+            let w = multiple ? "Claude W" : "Week"
+            let s = multiple ? "Claude S" : "Session"
+            return UsageBars.Group(bars: [.init(label: w, window: claude?.weekly),
+                                          .init(label: s, window: claude?.session)],
                                    stale: claude?.isStale ?? false)
         case .codex:
-            return UsageBars.image([.init(label: "Week", window: codex?.weekly),
-                                    .init(label: "Session", window: codex?.session)],
+            let w = multiple ? "Codex W" : "Week"
+            let s = multiple ? "Codex S" : "Session"
+            return UsageBars.Group(bars: [.init(label: w, window: codex?.weekly),
+                                          .init(label: s, window: codex?.session)],
                                    stale: codexError != nil)
         case .antigravity:
-            var bars: [UsageBars.Bar] = [.init(label: "Week", window: antigravity?.gemini?.weekly),
-                                         .init(label: "Session", window: antigravity?.gemini?.session)]
+            let w = multiple ? "AG W" : "Week"
+            let s = multiple ? "AG S" : "Session"
+            var bars: [UsageBars.Bar] = [.init(label: w, window: antigravity?.gemini?.weekly),
+                                         .init(label: s, window: antigravity?.gemini?.session)]
             if agClaude {
-                bars += [.init(label: "Claude W", window: antigravity?.claude?.weekly),
-                         .init(label: "Claude S", window: antigravity?.claude?.session)]
+                let cw = multiple ? "AG Cl W" : "Claude W"
+                let cs = multiple ? "AG Cl S" : "Claude S"
+                bars += [.init(label: cw, window: antigravity?.claude?.weekly),
+                         .init(label: cs, window: antigravity?.claude?.session)]
             }
-            return UsageBars.image(bars, stale: agError != nil && antigravity != nil)
+            return UsageBars.Group(bars: bars, stale: agError != nil && antigravity != nil)
         }
     }
 
     var statusToolTip: String {
-        var lines = ["Bars: \(barService.title)"]
+        var lines = ["Bars: \(barServices.map(\.title).joined(separator: ", "))"]
         if shows(.claude) {
             lines.append("Claude: session \(UsageFmt.percent(claude?.session)), week \(UsageFmt.percent(claude?.weekly)) used")
         }
@@ -251,11 +300,9 @@ final class AIUsageModule: Module {
                                       self.host?.moduleDidChange(self)
                                   }))
         list += Service.allCases.map { s in
-            ModuleSetting(title: "Menu Bar Bars: \(s.title)", isOn: { [weak self] in self?.barService == s }, toggle: { [weak self] in
-                guard let self else { return }
-                UserDefaults.standard.set(s.rawValue, forKey: Key.bars)
-                self.host?.moduleDidChange(self)
-            })
+            ModuleSetting(title: "Menu Bar Bars: \(s.title)",
+                          isOn: { [weak self] in self?.barServices.contains(s) ?? false },
+                          toggle: { [weak self] in self?.toggleBar(s) })
         }
         return list
     }
