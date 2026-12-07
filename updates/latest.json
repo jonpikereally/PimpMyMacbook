@@ -1,1 +1,1 @@
-{"version": "1.3", "url": "PimpMyMacbook-1.3.zip", "notes": "Antigravity now shows Gemini's real Session (5-hour) and Week limits, with reset times and time markers. Turn on \"Antigravity: Include Claude\" in the AI Usage menu to add the Claude and GPT limits too."}
+{"version": "1.4", "url": "PimpMyMacbook-1.4.zip", "notes": "AI Usage can now show multiple services side by side in the menu bar. Tick any combination of Claude, Codex, and Antigravity under \"Menu Bar Bars\" \u2014 each gets a short prefix and a subtle divider when more than one is shown."}
