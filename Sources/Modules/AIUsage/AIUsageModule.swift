@@ -59,6 +59,8 @@ final class AIUsageModule: Module {
         static let codex = "aiusage.showCodex"
         static let antigravity = "aiusage.showAntigravity"
         static let bars = "aiusage.menuBarService"
+        /// Antigravity's Claude (and GPT) group, off by default: Gemini only.
+        static let agClaude = "aiusage.antigravityClaude"
         static func show(_ s: Service) -> String {
             switch s {
             case .claude: return claude
@@ -70,6 +72,8 @@ final class AIUsageModule: Module {
     private func pref(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     private func shows(_ s: Service) -> Bool { pref(Key.show(s)) }
     /// The service picked for the bars, or the first one shown if that one is hidden.
+    private var agClaude: Bool { UserDefaults.standard.object(forKey: Key.agClaude) as? Bool ?? false }
+
     private var barService: Service {
         let picked = Service(rawValue: UserDefaults.standard.string(forKey: Key.bars) ?? "") ?? .claude
         if shows(picked) { return picked }
@@ -199,9 +203,13 @@ final class AIUsageModule: Module {
                                     .init(label: "Session", window: codex?.session)],
                                    stale: codexError != nil)
         case .antigravity:
-            return UsageBars.image([.init(label: "Gemini", window: antigravity?.gemini),
-                                    .init(label: "Claude", window: antigravity?.claude)],
-                                   stale: agError != nil && antigravity != nil)
+            var bars: [UsageBars.Bar] = [.init(label: "Week", window: antigravity?.gemini?.weekly),
+                                         .init(label: "Session", window: antigravity?.gemini?.session)]
+            if agClaude {
+                bars += [.init(label: "Claude W", window: antigravity?.claude?.weekly),
+                         .init(label: "Claude S", window: antigravity?.claude?.session)]
+            }
+            return UsageBars.image(bars, stale: agError != nil && antigravity != nil)
         }
     }
 
@@ -214,8 +222,10 @@ final class AIUsageModule: Module {
             lines.append("Codex: session \(UsageFmt.percent(codex?.session)), week \(UsageFmt.percent(codex?.weekly)) used")
         }
         if shows(.antigravity) {
-            if let b = antigravity?.busiest {
-                lines.append("Antigravity: \(b.name) \(UsageFmt.percent(b.window)) used")
+            if let r = antigravity {
+                for g in r.groups where g.kind == .gemini || agClaude {
+                    lines.append("Antigravity \(g.name): session \(UsageFmt.percent(g.session)), week \(UsageFmt.percent(g.weekly)) used")
+                }
             } else {
                 lines.append("Antigravity: not running")
             }
@@ -234,6 +244,12 @@ final class AIUsageModule: Module {
                 self.refresh(forceCodex: s == .codex)
             })
         }
+        list.append(ModuleSetting(title: "Antigravity: Include Claude", isOn: { [weak self] in self?.agClaude ?? false },
+                                  toggle: { [weak self] in
+                                      guard let self else { return }
+                                      UserDefaults.standard.set(!self.agClaude, forKey: Key.agClaude)
+                                      self.host?.moduleDidChange(self)
+                                  }))
         list += Service.allCases.map { s in
             ModuleSetting(title: "Menu Bar Bars: \(s.title)", isOn: { [weak self] in self?.barService == s }, toggle: { [weak self] in
                 guard let self else { return }
@@ -289,10 +305,12 @@ final class AIUsageModule: Module {
     }
 
     private func antigravityRows() -> [Row] {
-        var rows = [Row(title: "Antigravity" + (antigravity?.plan.map { " · \($0)" } ?? ""), bold: true,
-                        symbol: "arrow.up.circle")]
+        var rows = [Row(title: "Antigravity", bold: true, symbol: "arrow.up.circle")]
         if let r = antigravity {
-            for m in r.models { rows.append(Row(title: UsageFmt.line(m.name, m.window), prominent: true)) }
+            for g in r.groups where g.kind == .gemini || agClaude {
+                rows.append(Row(title: UsageFmt.line("\(g.name) session", g.session), prominent: true))
+                rows.append(Row(title: UsageFmt.line("\(g.name) week", g.weekly), prominent: true))
+            }
             var from = "Checked \(UsageFmt.age(r.at))"
             if let e = agError { from += ", last check failed (\(e.code.rawValue))" }
             rows.append(Row(title: from))

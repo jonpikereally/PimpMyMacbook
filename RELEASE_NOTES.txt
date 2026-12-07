@@ -1,1 +1,1 @@
-AI Usage now shows Google Antigravity's model limits too, and its menu bar item is two small Week and Session bars (Gemini and Claude for Antigravity) with a time marker. Pick which service the bars show in the AI Usage menu.
+Antigravity now shows Gemini's real Session (5-hour) and Week limits, with reset times and time markers. Turn on "Antigravity: Include Claude" in the AI Usage menu to add the Claude and GPT limits too.

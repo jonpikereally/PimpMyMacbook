@@ -1,39 +1,33 @@
 import Foundation
 
-/// Google Antigravity model quotas, asked of Antigravity's own language server
-/// on this Mac. Antigravity writes `~/.gemini/antigravity/daemon/hub_<port>.json`
-/// (pid, httpPort, csrfToken) for local clients; we POST `GetUserStatus` to
-/// 127.0.0.1 with that token. Read-only, nothing leaves the Mac, and nothing is
-/// started: if Antigravity isn't running there is simply nothing to show.
+/// Google Antigravity limits, asked of Antigravity's own language server on
+/// this Mac. Antigravity writes `~/.gemini/antigravity/daemon/hub_<port>.json`
+/// (pid, httpPort, csrfToken) for local clients; we POST
+/// `RetrieveUserQuotaSummary` to 127.0.0.1 with that token. Read-only, nothing
+/// leaves the Mac, and nothing is started: if Antigravity isn't running there
+/// is simply nothing to show.
+///
+/// Models are in groups ("Gemini Models", "Claude and GPT models"); each group
+/// shares a 5-hour limit and a weekly limit.
 struct AntigravityReading: Equatable {
-    struct Model: Equatable {
+    struct Group: Equatable {
+        enum Kind { case gemini, other }
+        var kind: Kind
         var name: String
-        var window: UsageWindow
+        var session: UsageWindow?
+        var weekly: UsageWindow?
     }
-    var plan: String?
-    /// One row per model family ("Gemini 4 Neon"), using its most-used variant.
-    var models: [Model]
+    var groups: [Group]
     var at: Date
 
-    /// The most-used model, for the menu bar.
-    var busiest: Model? { models.max { $0.window.percent < $1.window.percent } }
-
-    /// The most-used Gemini model (Orchestrator counts as Gemini) and the
-    /// most-used Claude model, for the two menu bar bars.
-    var gemini: UsageWindow? { busiest(models.filter { !$0.name.hasPrefix("Claude") }) }
-    var claude: UsageWindow? { busiest(models.filter { $0.name.hasPrefix("Claude") }) }
-    private func busiest(_ list: [Model]) -> UsageWindow? {
-        list.max { $0.window.percent < $1.window.percent }?.window
-    }
+    var gemini: Group? { groups.first { $0.kind == .gemini } }
+    /// The Claude (and GPT) group.
+    var claude: Group? { groups.first { $0.kind == .other } }
 }
 
 enum AntigravityUsageReader {
     static var daemonDir: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity/daemon")
-    }
-
-    static var isInstalled: Bool {
-        FileManager.default.fileExists(atPath: daemonDir.deletingLastPathComponent().path)
     }
 
     private struct Server { let port: Int; let token: String }
@@ -68,7 +62,7 @@ enum AntigravityUsageReader {
     static func read(_ done: @escaping (Result<AntigravityReading, Error>) -> Void) {
         let server: Server
         do { server = try self.server() } catch { done(.failure(error)); return }
-        guard let url = URL(string: "http://127.0.0.1:\(server.port)/exa.language_server_pb.LanguageServerService/GetUserStatus") else {
+        guard let url = URL(string: "http://127.0.0.1:\(server.port)/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary") else {
             done(.failure(AppError(.antigravityFailed, "bad port"))); return
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
@@ -88,8 +82,8 @@ enum AntigravityUsageReader {
         }.resume()
     }
 
-    /// No cookies, no cache, and never follows a redirect: the token goes to
-    /// 127.0.0.1 and nowhere else.
+    /// No cookies, no cache, no proxy, and never follows a redirect: the token
+    /// goes to 127.0.0.1 and nowhere else.
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
@@ -109,37 +103,42 @@ enum AntigravityUsageReader {
     static func parse(_ data: Data) throws -> AntigravityReading {
         guard data.count < 4 * 1024 * 1024,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let status = root["userStatus"] as? [String: Any] else {
-            throw AppError(.antigravityMalformed, "no userStatus")
+              let response = root["response"] as? [String: Any],
+              let rawGroups = response["groups"] as? [[String: Any]] else {
+            throw AppError(.antigravityMalformed, "no quota groups")
         }
-        let configs = ((status["cascadeModelConfigData"] as? [String: Any])?["clientModelConfigs"] as? [[String: Any]]) ?? []
         let iso = ISO8601DateFormatter()
-        var order: [String] = []
-        var byFamily: [String: UsageWindow] = [:]
-        for c in configs {
-            guard let label = c["label"] as? String, let q = c["quotaInfo"] as? [String: Any] else { continue }
-            // An exhausted model may leave remainingFraction out altogether.
-            let remaining = (q["remainingFraction"] as? NSNumber)?.doubleValue ?? 0
-            guard remaining.isFinite else { continue }
-            let used = Int(((1 - min(1, max(0, remaining))) * 100).rounded())
-            let reset = (q["resetTime"] as? String).flatMap { iso.date(from: $0) }
-            // "Gemini 4 Neon (High)" → "Gemini 4 Neon"
-            let family = label.range(of: " (").map { String(label[..<$0.lowerBound]) } ?? label
-            let w = UsageWindow(percent: used, resetsAt: reset)
-            if let old = byFamily[family] {
-                if w.percent > old.percent || (w.percent == old.percent && (w.resetsAt ?? .distantFuture) < (old.resetsAt ?? .distantFuture)) {
-                    byFamily[family] = w
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        var groups: [AntigravityReading.Group] = []
+        for g in rawGroups {
+            let display = (g["displayName"] as? String) ?? "Models"
+            let buckets = (g["buckets"] as? [[String: Any]]) ?? []
+            let isGemini = display.localizedCaseInsensitiveContains("gemini")
+                || buckets.contains { ($0["bucketId"] as? String)?.hasPrefix("gemini") ?? false }
+            var group = AntigravityReading.Group(kind: isGemini ? .gemini : .other,
+                                                 name: display.replacingOccurrences(of: " models", with: "")
+                                                              .replacingOccurrences(of: " Models", with: ""),
+                                                 session: nil, weekly: nil)
+            for b in buckets {
+                let window = (b["window"] as? String) ?? ""
+                // A full bucket may leave remainingFraction out; an exhausted one may too,
+                // so only a bucket with neither number nor reset time counts as full.
+                let reset = (b["resetTime"] as? String).flatMap { iso.date(from: $0) ?? isoFrac.date(from: $0) }
+                let fraction = (b["remainingFraction"] as? NSNumber)?.doubleValue ?? (reset == nil ? 1 : 0)
+                guard fraction.isFinite else { continue }
+                // Round up, so any use at all shows as at least 1%.
+                let used = Int(((1 - min(1, max(0, fraction))) * 100 - 0.001).rounded(.up))
+                if window == "5h" {
+                    group.session = UsageWindow(percent: used, resetsAt: reset, length: 5 * 3600)
+                } else if window == "weekly" {
+                    group.weekly = UsageWindow(percent: used, resetsAt: reset, length: 7 * 86400)
                 }
-            } else {
-                order.append(family)
-                byFamily[family] = w
             }
+            if group.session != nil || group.weekly != nil { groups.append(group) }
         }
-        guard !order.isEmpty else { throw AppError(.antigravityMalformed, "no model quotas in the reply") }
-        let plan = ((status["userTier"] as? [String: Any])?["name"] as? String)
-            ?? (((status["planStatus"] as? [String: Any])?["planInfo"] as? [String: Any])?["planName"] as? String)
-        return AntigravityReading(plan: plan,
-                                  models: order.compactMap { f in byFamily[f].map { .init(name: f, window: $0) } },
-                                  at: Date())
+        guard !groups.isEmpty else { throw AppError(.antigravityMalformed, "no 5-hour or weekly limits in the reply") }
+        return AntigravityReading(groups: groups, at: Date())
     }
 }
