@@ -28,6 +28,8 @@ protocol Module: AnyObject {
     var statusSymbol: String { get }
     var statusTitle: String { get }
     var statusToolTip: String { get }
+    /// A drawn menu bar image that replaces the symbol and title (nil = use them).
+    var statusImage: NSImage? { get }
 
     /// What its menus show right now.
     func rows() -> [Row]
@@ -38,6 +40,10 @@ protocol Module: AnyObject {
     func setWatched(_ watched: Bool)
     /// One synchronous read for `PimpMyMacbook --dump` (Terminal testing only).
     func dumpRows() -> [Row]
+}
+
+extension Module {
+    var statusImage: NSImage? { nil }
 }
 
 /// A module-specific checkbox setting. The host draws it in every menu that

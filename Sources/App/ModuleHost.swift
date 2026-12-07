@@ -113,7 +113,11 @@ final class ModuleHost: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func moduleDidChange(_ m: Module) {
         guard let slot = slots[m.id] else { return }
         let live = running.contains(m.id)
-        if let button = slot.statusItem?.button {
+        if let button = slot.statusItem?.button, let custom = m.statusImage {
+            button.image = custom
+            button.title = ""
+            button.toolTip = m.statusToolTip
+        } else if let button = slot.statusItem?.button {
             let image = NSImage(systemSymbolName: m.statusSymbol, accessibilityDescription: m.name)
             image?.isTemplate = true
             button.image = image

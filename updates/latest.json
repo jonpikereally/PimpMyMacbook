@@ -1,1 +1,1 @@
-{"version": "1.1", "url": "PimpMyMacbook-1.1.zip", "notes": "New AI Usage module: Claude and Codex session and weekly limits side by side, with reset times. Claude is read from files already on your Mac; Codex from the installed Codex client. Either can be switched off."}
+{"version": "1.2", "url": "PimpMyMacbook-1.2.zip", "notes": "AI Usage now shows Google Antigravity's model limits too, and its menu bar item is two small Week and Session bars (Gemini and Claude for Antigravity) with a time marker. Pick which service the bars show in the AI Usage menu."}

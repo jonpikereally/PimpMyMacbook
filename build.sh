@@ -20,5 +20,6 @@ mkdir -p "$CACHE" PimpMyMacbook.app/Contents/MacOS
 cp Resources/Info.plist PimpMyMacbook.app/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" PimpMyMacbook.app/Contents/Info.plist
 swiftc -O -target arm64-apple-macos13 -module-cache-path "$CACHE" -o PimpMyMacbook.app/Contents/MacOS/PimpMyMacbook $(find Sources -name "*.swift")
+xattr -cr PimpMyMacbook.app  # Dropbox adds attributes that codesign rejects
 codesign --force --sign - PimpMyMacbook.app
 echo "Built PimpMyMacbook.app v$VERSION ($BUILT)"

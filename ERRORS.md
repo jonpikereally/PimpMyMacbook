@@ -54,6 +54,9 @@ Where errors show up:
 | PM-505 | Codex quit before reporting your usage. | PimpMyMacbook tries again in two minutes. If it keeps happening, open Codex and check that you're signed in. |
 | PM-506 | Codex couldn't read your usage limits. | Open Codex and sign in with your ChatGPT account. Codex usage needs a ChatGPT plan that includes Codex. |
 | PM-507 | Codex answered in a format PimpMyMacbook doesn't understand. | Your Codex version may have changed how it reports limits. Update Codex, then check for a PimpMyMacbook update. |
+| PM-508 | Antigravity isn't running, so its limits can't be read. | Open Antigravity: it reports its limits only while it's running. Or turn off **Show Antigravity** in the AI Usage menu. |
+| PM-509 | Antigravity didn't answer the usage request. | PimpMyMacbook tries again in a minute. If it keeps happening, quit and reopen Antigravity. |
+| PM-510 | Antigravity answered in a format PimpMyMacbook doesn't understand. | Antigravity may have changed how it reports limits. Check for a PimpMyMacbook update. |
 
 ## Modules and safe mode (3xx)
 

@@ -6,6 +6,14 @@ struct UsageWindow: Equatable {
     var resetsAt: Date?
     /// true when the reset time is worked out from history rather than reported.
     var resetIsEstimate = false
+    /// How long the window lasts (5 h, 7 days), when known: places the time marker.
+    var length: TimeInterval?
+
+    /// How far through its window we are, 0…1, or nil when unknown.
+    func elapsed(_ now: Date = Date()) -> Double? {
+        guard let resetsAt, let length, length > 0 else { return nil }
+        return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / length))
+    }
 }
 
 enum UsageFmt {

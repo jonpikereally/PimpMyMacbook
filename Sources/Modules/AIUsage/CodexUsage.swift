@@ -148,8 +148,10 @@ final class CodexUsageReader {
             guard let w = any as? [String: Any], let used = (w["usedPercent"] as? NSNumber)?.doubleValue,
                   used.isFinite else { return nil }
             let reset = (w["resetsAt"] as? NSNumber)?.doubleValue
+            let mins = (w["windowDurationMins"] as? NSNumber)?.doubleValue
             return UsageWindow(percent: Int(used.rounded()),
-                               resetsAt: reset.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil })
+                               resetsAt: reset.flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil },
+                               length: mins.flatMap { $0.isFinite && $0 > 0 ? $0 * 60 : nil })
         }
         let reading = CodexReading(session: window(limits["primary"]), weekly: window(limits["secondary"]), at: Date())
         guard reading.session != nil || reading.weekly != nil else {

@@ -1,18 +1,22 @@
 import AppKit
 
-/// AI Usage: Claude and Codex plan limits side by side. Claude comes from files
-/// already on this Mac (no network, no credentials); Codex from the installed
-/// Codex client's own sign-in (see CodexUsage.swift for how that is fenced in).
-/// Each can be switched off on its own.
+/// AI Usage: Claude, Codex and Google Antigravity plan limits side by side.
+/// - Claude: files already on this Mac (no network, no credentials).
+/// - Codex: the installed Codex client's own sign-in (CodexUsage.swift says how
+///   that program is fenced in).
+/// - Antigravity: Antigravity's own language server on 127.0.0.1, only while
+///   Antigravity is running.
+/// Each can be switched off on its own. The menu bar shows Week and Session bars
+/// for one of them, picked in the settings.
 final class AIUsageModule: Module {
     let id = "aiusage"
     let name = "AI Usage"
-    let summary = "Claude and Codex session and weekly limits"
+    let summary = "Claude, Codex and Antigravity limits"
     let symbol = "gauge.medium"
 
     private weak var host: ModuleHost?
     private var timer: Timer?
-    /// Separate queues, so a slow Codex never holds up Claude.
+    /// Separate queues, so a slow Codex never holds up the others.
     private let claudeQueue = DispatchQueue(label: "com.jonpike.pimpmymacbook.aiusage.claude", qos: .utility)
     private let codexQueue = DispatchQueue(label: "com.jonpike.pimpmymacbook.aiusage.codex", qos: .utility)
     private let codexReader = CodexUsageReader()
@@ -29,20 +33,48 @@ final class AIUsageModule: Module {
     private var codexError: AppError?
     private var codexLastTry: Date?
 
+    private var agBusy = false
+    private var antigravity: AntigravityReading?
+    private var agError: AppError?
+    private var agTried = false
+
     /// Codex starts a program for each check, so it's asked every two minutes,
     /// and when a menu opens if the last check is over a minute old.
     private let codexInterval: TimeInterval = 120
     private let codexOnOpen: TimeInterval = 60
 
+    private enum Service: String, CaseIterable {
+        case claude, codex, antigravity
+        var title: String {
+            switch self {
+            case .claude: return "Claude"
+            case .codex: return "Codex"
+            case .antigravity: return "Antigravity"
+            }
+        }
+    }
+
     private enum Key {
         static let claude = "aiusage.showClaude"
         static let codex = "aiusage.showCodex"
-        static let percent = "aiusage.showPercent"
+        static let antigravity = "aiusage.showAntigravity"
+        static let bars = "aiusage.menuBarService"
+        static func show(_ s: Service) -> String {
+            switch s {
+            case .claude: return claude
+            case .codex: return codex
+            case .antigravity: return antigravity
+            }
+        }
     }
     private func pref(_ key: String) -> Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-    private var showClaude: Bool { pref(Key.claude) }
-    private var showCodex: Bool { pref(Key.codex) }
-    private var showPercent: Bool { pref(Key.percent) }
+    private func shows(_ s: Service) -> Bool { pref(Key.show(s)) }
+    /// The service picked for the bars, or the first one shown if that one is hidden.
+    private var barService: Service {
+        let picked = Service(rawValue: UserDefaults.standard.string(forKey: Key.bars) ?? "") ?? .claude
+        if shows(picked) { return picked }
+        return Service.allCases.first { shows($0) } ?? picked
+    }
 
     // MARK: Lifecycle
 
@@ -61,6 +93,7 @@ final class AIUsageModule: Module {
         generation += 1
         claudeBusy = false
         codexBusy = false
+        agBusy = false
         codexReader.cancel()
         host = nil
     }
@@ -71,11 +104,14 @@ final class AIUsageModule: Module {
     }
 
     private func refresh(forceCodex: Bool, opening: Bool = false) {
-        if showClaude { refreshClaude() }
-        if showCodex {
+        if shows(.claude) { refreshClaude() }
+        if shows(.antigravity) { refreshAntigravity() }
+        if shows(.codex) {
             let age = codexLastTry.map { Date().timeIntervalSince($0) } ?? .greatestFiniteMagnitude
             if forceCodex || age >= (opening ? codexOnOpen : codexInterval) { refreshCodex() }
         }
+        // Moves the time markers along even when nothing new was read.
+        host?.moduleDidChange(self)
     }
 
     private func refreshClaude() {
@@ -117,59 +153,105 @@ final class AIUsageModule: Module {
         }
     }
 
+    private func refreshAntigravity() {
+        guard !agBusy else { return }
+        agBusy = true
+        let gen = generation
+        AntigravityUsageReader.read { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation, self.host != nil else { return }
+                self.agBusy = false
+                self.agTried = true
+                switch result {
+                case .success(let r): self.antigravity = r; self.agError = nil
+                case .failure(let e):
+                    let err = AppError(wrapping: e)
+                    // Closing Antigravity clears its numbers; other failures keep the last ones.
+                    if err.code == .antigravityNotRunning { self.antigravity = nil }
+                    self.note(err, &self.agError)
+                }
+                self.host?.moduleDidChange(self)
+            }
+        }
+    }
+
     /// Logs each new problem once; the module's own rows show it with its code.
     private func note(_ e: AppError, _ slot: inout AppError?) {
-        if slot?.code != e.code { ErrorReporter.shared.report(e, surface: .logOnly) }
+        if slot?.code != e.code && e.code != .antigravityNotRunning {
+            ErrorReporter.shared.report(e, surface: .logOnly)
+        }
         slot = e
     }
 
     // MARK: Menu bar
 
     var statusSymbol: String { symbol }
+    var statusTitle: String { "" }
 
-    var statusTitle: String {
-        guard showPercent else { return "" }
-        var parts: [String] = []
-        if showClaude { parts.append("C " + (claude.map { UsageFmt.percent($0.session) } ?? "—")) }
-        if showCodex && (codex != nil || CodexUsageReader.isInstalled) {
-            parts.append("X " + (codex.map { UsageFmt.percent($0.session) } ?? "—"))
+    var statusImage: NSImage? {
+        switch barService {
+        case .claude:
+            return UsageBars.image([.init(label: "Week", window: claude?.weekly),
+                                    .init(label: "Session", window: claude?.session)],
+                                   stale: claude?.isStale ?? false)
+        case .codex:
+            return UsageBars.image([.init(label: "Week", window: codex?.weekly),
+                                    .init(label: "Session", window: codex?.session)],
+                                   stale: codexError != nil)
+        case .antigravity:
+            return UsageBars.image([.init(label: "Gemini", window: antigravity?.gemini),
+                                    .init(label: "Claude", window: antigravity?.claude)],
+                                   stale: agError != nil && antigravity != nil)
         }
-        return parts.joined(separator: "  ")
     }
 
     var statusToolTip: String {
-        var lines: [String] = []
-        if showClaude {
-            lines.append("Claude (C): session \(UsageFmt.percent(claude?.session)), week \(UsageFmt.percent(claude?.weekly)) used")
+        var lines = ["Bars: \(barService.title)"]
+        if shows(.claude) {
+            lines.append("Claude: session \(UsageFmt.percent(claude?.session)), week \(UsageFmt.percent(claude?.weekly)) used")
         }
-        if showCodex {
-            lines.append("Codex (X): session \(UsageFmt.percent(codex?.session)), week \(UsageFmt.percent(codex?.weekly)) used")
+        if shows(.codex) {
+            lines.append("Codex: session \(UsageFmt.percent(codex?.session)), week \(UsageFmt.percent(codex?.weekly)) used")
         }
-        return lines.isEmpty ? "AI Usage: Claude and Codex are both hidden" : lines.joined(separator: "\n")
+        if shows(.antigravity) {
+            if let b = antigravity?.busiest {
+                lines.append("Antigravity: \(b.name) \(UsageFmt.percent(b.window)) used")
+            } else {
+                lines.append("Antigravity: not running")
+            }
+        }
+        lines.append("Fill = used; white line = time through the window")
+        return lines.joined(separator: "\n")
     }
 
     func settings() -> [ModuleSetting] {
-        func toggle(_ title: String, _ key: String) -> ModuleSetting {
-            ModuleSetting(title: title, isOn: { [weak self] in self?.pref(key) ?? true }, toggle: { [weak self] in
+        var list = Service.allCases.map { s in
+            ModuleSetting(title: "Show \(s.title)", isOn: { [weak self] in self?.shows(s) ?? true }, toggle: { [weak self] in
                 guard let self else { return }
+                let key = Key.show(s)
                 UserDefaults.standard.set(!self.pref(key), forKey: key)
-                if key == Key.codex && !self.showCodex { self.codexReader.cancel() }
-                self.refresh(forceCodex: key == Key.codex)
+                if s == .codex && !self.shows(.codex) { self.codexReader.cancel() }
+                self.refresh(forceCodex: s == .codex)
+            })
+        }
+        list += Service.allCases.map { s in
+            ModuleSetting(title: "Menu Bar Bars: \(s.title)", isOn: { [weak self] in self?.barService == s }, toggle: { [weak self] in
+                guard let self else { return }
+                UserDefaults.standard.set(s.rawValue, forKey: Key.bars)
                 self.host?.moduleDidChange(self)
             })
         }
-        return [toggle("Show Claude", Key.claude),
-                toggle("Show Codex", Key.codex),
-                toggle("Show Percentages in Menu Bar", Key.percent)]
+        return list
     }
 
     // MARK: Menu content
 
     func rows() -> [Row] {
         var rows: [Row] = []
-        if showClaude { rows += claudeRows() }
-        if showCodex { rows += codexRows() }
-        if rows.isEmpty { rows.append(Row(title: "Claude and Codex are both turned off below.")) }
+        if shows(.claude) { rows += claudeRows() }
+        if shows(.codex) { rows += codexRows() }
+        if shows(.antigravity) { rows += antigravityRows() }
+        if rows.isEmpty { rows.append(Row(title: "Claude, Codex and Antigravity are all turned off below.")) }
         return rows
     }
 
@@ -206,6 +288,22 @@ final class AIUsageModule: Module {
         return rows
     }
 
+    private func antigravityRows() -> [Row] {
+        var rows = [Row(title: "Antigravity" + (antigravity?.plan.map { " · \($0)" } ?? ""), bold: true,
+                        symbol: "arrow.up.circle")]
+        if let r = antigravity {
+            for m in r.models { rows.append(Row(title: UsageFmt.line(m.name, m.window), prominent: true)) }
+            var from = "Checked \(UsageFmt.age(r.at))"
+            if let e = agError { from += ", last check failed (\(e.code.rawValue))" }
+            rows.append(Row(title: from))
+        } else if let e = agError {
+            rows.append(errorRow(e.code == .antigravityNotRunning ? "Open Antigravity to see its limits" : "No Antigravity usage", e))
+        } else {
+            rows.append(Row(title: agTried ? "No Antigravity usage yet" : "Asking Antigravity…"))
+        }
+        return rows
+    }
+
     private func errorRow(_ title: String, _ e: AppError) -> Row {
         var sub = [e.code.summary]
         if let d = e.detail, !d.isEmpty { sub.append("Details: \(d)") }
@@ -216,12 +314,42 @@ final class AIUsageModule: Module {
     /// For `PimpMyMacbook --dump`: one synchronous read of each.
     func dumpRows() -> [Row] {
         claudeTried = true
-        if showClaude {
+        agTried = true
+        if shows(.claude) {
             do { claude = try ClaudeUsageReader.read() } catch { claudeError = AppError(wrapping: error) }
         }
-        if showCodex {
+        if shows(.codex) {
             do { codex = try codexReader.read() } catch { codexError = AppError(wrapping: error) }
         }
+        if shows(.antigravity) {
+            let done = DispatchSemaphore(value: 0)
+            var result: Result<AntigravityReading, Error> = .failure(AppError(.antigravityFailed, "no answer"))
+            AntigravityUsageReader.read { result = $0; done.signal() }
+            if done.wait(timeout: .now() + 12) == .timedOut { result = .failure(AppError(.antigravityFailed, "timed out")) }
+            switch result {
+            case .success(let r): antigravity = r
+            case .failure(let e): agError = AppError(wrapping: e)
+            }
+        }
         return rows()
+    }
+
+    /// For `PimpMyMacbook --bars <file.png>`: the menu bar picture, as a file.
+    func barsPNG() -> Data? {
+        guard let image = statusImage else { return nil }
+        let scale: CGFloat = 4
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+            NSColor(white: 0.16, alpha: 1).setFill()
+            NSRect(origin: .zero, size: size).fill()
+            image.draw(in: NSRect(origin: .zero, size: size))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
     }
 }

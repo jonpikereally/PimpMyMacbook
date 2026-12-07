@@ -33,6 +33,9 @@ enum ErrorCode: String, CaseIterable {
     case codexFailed = "PM-505"
     case codexRefused = "PM-506"
     case codexMalformed = "PM-507"
+    case antigravityNotRunning = "PM-508"
+    case antigravityFailed = "PM-509"
+    case antigravityMalformed = "PM-510"
     // Each future module gets its own hundred: 7xx, 8xx… (4xx, 6xx, 9xx are taken).
     // 4xx — login item
     case loginItemFailed = "PM-401"
@@ -64,6 +67,9 @@ enum ErrorCode: String, CaseIterable {
         case .codexFailed: return "Codex quit before reporting your usage."
         case .codexRefused: return "Codex couldn't read your usage limits."
         case .codexMalformed: return "Codex answered in a format PimpMyMacbook doesn't understand."
+        case .antigravityNotRunning: return "Antigravity isn't running, so its limits can't be read."
+        case .antigravityFailed: return "Antigravity didn't answer the usage request."
+        case .antigravityMalformed: return "Antigravity answered in a format PimpMyMacbook doesn't understand."
         case .moduleCrashedStarting: return "A module made PimpMyMacbook quit while it was starting, so that module was turned off."
         case .crashLoopSafeMode: return "PimpMyMacbook quit unexpectedly twice in a row just after opening, so it started in safe mode with every module paused."
         case .loginItemFailed: return "Couldn't change Open at Login."
@@ -101,6 +107,12 @@ enum ErrorCode: String, CaseIterable {
             return "Open Codex and sign in with your ChatGPT account. Codex usage needs a ChatGPT plan that includes Codex."
         case .codexMalformed:
             return "Your Codex version may have changed how it reports limits. Update Codex, then check for a PimpMyMacbook update."
+        case .antigravityNotRunning:
+            return "Open Antigravity: it reports its limits only while it's running. Or turn off Show Antigravity in the AI Usage menu."
+        case .antigravityFailed:
+            return "PimpMyMacbook tries again in a minute. If it keeps happening, quit and reopen Antigravity."
+        case .antigravityMalformed:
+            return "Antigravity may have changed how it reports limits. Check for a PimpMyMacbook update."
         case .moduleCrashedStarting:
             return "Turn the module back on from its submenu to try again. If it happens again, leave it off and copy these details so the module can be fixed."
         case .crashLoopSafeMode:

@@ -2,6 +2,18 @@ import AppKit
 
 // `PimpMyMacbook --dump` prints what every module would show and exits, for
 // testing from Terminal without clicking anything.
+// `PimpMyMacbook --bars out.png` draws the AI Usage menu bar picture (4×, dark) to a file.
+if let i = CommandLine.arguments.firstIndex(of: "--bars"), i + 1 < CommandLine.arguments.count {
+    signal(SIGPIPE, SIG_IGN)
+    let ai = AIUsageModule()
+    _ = ai.dumpRows()
+    if let png = ai.barsPNG() {
+        try? png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        print("Wrote \(CommandLine.arguments[i + 1])")
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--dump") {
     signal(SIGPIPE, SIG_IGN)
     for m in ModuleRegistry.make() {

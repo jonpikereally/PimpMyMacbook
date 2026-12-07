@@ -56,8 +56,8 @@ enum ClaudeUsageReader {
               let atMillis = root["at"] as? NSNumber,
               let raw = root["reading"] as? [String: Any] else { return nil }
         var r = ClaudeReading(at: Date(timeIntervalSince1970: atMillis.doubleValue / 1000), source: .phoneRelay)
-        r.session = relayWindow(raw["session"])
-        r.weekly = relayWindow(raw["weekly"])
+        r.session = relayWindow(raw["session"]).map { var w = $0; w.length = sessionLength; return w }
+        r.weekly = relayWindow(raw["weekly"]).map { var w = $0; w.length = week; return w }
         if let models = raw["models"] as? [[String: Any]] {
             r.models = models.compactMap { m in
                 guard let w = relayWindow(m["window"]) else { return nil }
@@ -113,7 +113,7 @@ enum ClaudeUsageReader {
     /// gap, so the reset is marked as an estimate.
     private static func sessionWindow(_ s: [Sample], now: Date) -> UsageWindow? {
         guard let last = s.last else { return nil }
-        var w = UsageWindow(percent: last.fh, resetsAt: nil, resetIsEstimate: true)
+        var w = UsageWindow(percent: last.fh, resetsAt: nil, resetIsEstimate: true, length: sessionLength)
         guard last.fh > 0 else { return w }
         var idx = 0
         var i = s.count - 1
@@ -146,7 +146,7 @@ enum ClaudeUsageReader {
             }
         }
         let anchor = offsets.max { a, b in a.value == b.value ? a.key > b.key : a.value < b.value }?.key
-        var w = UsageWindow(percent: last.sd, resetsAt: nil, resetIsEstimate: anchor == nil)
+        var w = UsageWindow(percent: last.sd, resetsAt: nil, resetIsEstimate: anchor == nil, length: week)
 
         let midnight = cal.startOfDay(for: now)
         let weekday = cal.component(.weekday, from: now)
